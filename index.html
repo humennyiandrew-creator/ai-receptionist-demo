@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>AI receptionist | After hours booking</title>
+<meta name="description" content="Watch an AI receptionist answer a message after closing, book a visit and notify the owner.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f5f3,#101715);--card:light-dark(white,#19221f);--ink:light-dark(#192d29,#edf6f2);--muted:light-dark(#526760,#b4c8c0);--soft:light-dark(#edf2f0,#2a3834);--accent:light-dark(#096858,#7edbc4);--line:light-dark(#dbe5e0,#394942)}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:20px 14px 32px;max-width:510px;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+nav,header,aside,.actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+button,select{font:600 14px system-ui;color:var(--accent);border:0;background:transparent;cursor:pointer;padding:9px}
+select,aside{background:var(--card);border:1px solid var(--line);border-radius:12px}
+select{max-width:72%;color:var(--ink)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+h1{font-size:clamp(25px,7vw,32px);letter-spacing:-.04em;line-height:1.13;margin:20px 0 8px}
+p{margin:0}
+#note,small,dt{font-size:13px;color:var(--muted)}
+article{background:var(--card);border:1px solid var(--line);border-radius:23px;margin-top:16px;overflow:hidden}
+header{padding:14px 16px;border-bottom:1px solid var(--line);font-size:14px}
+b:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:8px}
+#chat{padding:14px;display:grid;gap:8px;max-height:55svh;overflow:auto;scrollbar-width:thin}
+#chat p{width:fit-content;max-width:89%;padding:9px 13px;background:var(--soft);border-radius:17px 17px 17px 4px;font-size:15px}
+#chat p:nth-child(odd){justify-self:end;border-radius:17px 17px 4px;background:#096858;color:white}
+#chat .typing{letter-spacing:3px;animation:pulse .65s infinite alternate}
+@keyframes pulse{to{opacity:.45}}
+.actions{border-top:1px solid var(--line);padding:5px 9px}
+aside{padding:13px 16px;margin-top:12px;font-size:14px}
+h2{font-size:20px;letter-spacing:-.03em;margin:0 0 12px;color:var(--accent)}
+section{padding:18px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:0}
+dd{margin:0;font-weight:600;font-size:15px}
+#summary{margin-top:13px;padding-top:12px;border-top:1px solid var(--line);font-size:15px}
+footer{padding:22px 6px 0}
+strong{display:block;font-size:14px;margin-top:9px;color:var(--accent)}
+[hidden]{display:none}
+</style>
+<nav><select id="business"></select><button id="language"></button></nav>
+<h1></h1>
+<p id="note"></p>
+<article>
+<header><b id="agent"></b><small id="night"></small></header>
+<div id="chat" tabindex="0" role="region" aria-live="off"></div>
+<div class="actions"><button id="replay"></button><button id="skip"></button></div>
+</article>
+<aside hidden></aside>
+<article id="owner" hidden aria-live="polite"><section>
+<h2></h2>
+<dl></dl>
+<p id="summary"></p>
+</section></article>
+<footer hidden><p></p><strong>Andrew Humennyi</strong></footer>
+<script>
+const trades = {
+ dental:[
+ ['Dental clinic','Hi, could I book a dental cleaning?', 'Of course. When was your last cleaning?', 'About six months ago.', 'Dental cleaning','Last cleaning was six months ago.'],
+ ['Стоматологія','Добрий вечір, можна записатися на чистку зубів?', 'Так. Коли ви востаннє робили чистку?', 'Десь пів року тому.', 'Чистка зубів','Попередня чистка була пів року тому.']],
+ vet:[
+ ['Vet clinic','Hi, my cat needs a checkup.', 'Is this a routine visit?', 'Yes, just an annual checkup for Milo.', 'Annual checkup','Milo is a cat coming in for a routine visit.'],
+ ['Ветклініка','Добрий вечір, хочу записати кота на огляд.', 'Це плановий огляд?', 'Так, Барсику час на щорічний огляд.', 'Щорічний огляд','Кіт Барсик прийде на плановий огляд.']],
+ beauty:[
+ ['Beauty salon','Hi, can I book a gel manicure?', 'Sure. Will you need gel removed first?', 'Yes, I still have gel on.', 'Gel manicure','Allow time to remove the old gel.'],
+ ['Салон краси','Добрий вечір, можна на манікюр з покриттям?', 'Так, потрібно зняти попереднє покриття?', 'Так, ще маю старе покриття.', 'Манікюр з покриттям','Потрібен час на зняття покриття.']],
+ barber:[
+ ['Barbershop','Hi, can I book a haircut?', 'Sure. Would you like a beard trim too?', 'Yes, just a tidy up.', 'Haircut and beard trim','Keep the beard long, just tidy the edges.'],
+ ['Барбершоп','Добрий вечір, можна на стрижку?', 'Так, бороду теж підрівняти?', 'Так, лише трохи по краях.', 'Стрижка та борода','Бороду лише підрівняти по краях.']],
+ medspa:[
+ ['Med spa','Hi, I’d like a skin consultation.', 'Have you been here before?', 'No, this will be my first visit.', 'Skin consultation','First visit to the clinic.'],
+ ['Косметологія','Добрий вечір, хочу на консультацію до косметолога.', 'Ви вже були в нас?', 'Ні, буду вперше.', 'Консультація косметолога','Перший візит до клініки.']],
+ auto:[
+ ['Auto repair','Hi, can I book an oil change?', 'Sure. What car do you drive?', 'A 2020 Toyota Corolla.', 'Oil change','The car is a 2020 Toyota Corolla.'],
+ ['Автосервіс','Добрий вечір, хочу замінити оливу.', 'Яке у вас авто?', 'Toyota Corolla 2020 року.', 'Заміна оливи','Авто Toyota Corolla 2020 року.']],
+ cleaning:[
+ ['Cleaning','Hi, can I book a deep clean?', 'Sure. How large is your home?', 'A flat with two bedrooms.', 'Deep clean','The flat has two bedrooms.'],
+ ['Клінінг','Добрий вечір, потрібне генеральне прибирання.', 'Скільки у вас кімнат?', 'Двокімнатна квартира.', 'Генеральне прибирання','У квартирі дві кімнати.']],
+ homeservices:[
+ ['Home services','Hi, my kitchen tap is dripping.', 'Can it wait until tomorrow?', 'Yes, it’s just a slow drip.', 'Kitchen tap repair','Slow drip, no urgent visit needed.'],
+ ['Домашній майстер','Добрий вечір, на кухні капає кран.', 'Майстер може прийти завтра?', 'Так, там ледь капає.', 'Ремонт крана на кухні','Кран трохи капає, виклик не терміновий.']]
+}
+function demo(query){
+ const params=new URLSearchParams(query)
+ const key=params.get('b') || 'homeservices'
+ const b=Object.hasOwn(trades,key)?key:'homeservices'
+ const ua=params.get('lang')==='ua'
+ const [,first,question,answer,need,summary]=trades[b][Number(ua)]
+ const name=ua?'Олена':'Alex'
+ const time=ua?'Завтра о 14:30':'Tomorrow at 2:30 pm'
+ const messages=[first,question,answer,
+ ua?'На кого оформити запис?':'What name should I book under?',
+ name,ua?'Завтра є час на 10:00 і 14:30. Коли вам зручно?':'I have 10 am and 2:30 pm tomorrow. Which works for you?',
+ ua?'На 14:30, будь ласка.':'2:30 pm, please.',
+ ua?'Олено, запис підтверджено. Завтра о 14:30.':'You’re booked for tomorrow at 2:30 pm, Alex.']
+ const urgent=['vet','dental'].includes(b)?(ua?'Термінові звернення одразу передаю людині.':'I pass urgent cases straight to a person.'):''
+ return {b,ua,messages,name,need,time,summary,urgent}
+}
+const {b,ua,messages,name:customer,need,time,summary,urgent}=demo(location.search)
+const el=s=>document.querySelector(s)
+const put=(s,en,uk)=>el(s).textContent=ua?uk:en
+document.documentElement.lang=ua?'uk':'en'
+if(ua){
+ document.title='ШІ адміністратор | Запис після закриття'
+ el('meta[name=description]').content='Як ШІ відповідає після закриття, оформлює запис і сповіщає власника.'
+}
+const select=el('select')
+select.setAttribute('aria-label',ua?'Вид бізнесу':'Business type')
+for(const [key,pair] of Object.entries(trades))select.add(new Option(pair[Number(ua)][0],key))
+select.value=b
+select.onchange=()=>location.search=new URLSearchParams({b:select.value,lang:ua?'ua':'en'})
+put('#language','Українська','English')
+el('#language').onclick=()=>location.search=new URLSearchParams({b,lang:ua?'en':'ua'})
+put('h1','Who replies after you close?','Хто відповість після закриття?')
+put('#note','Example conversation. The business and customer are made up.','Приклад розмови. Бізнес і клієнт вигадані.')
+put('#agent','AI receptionist','Адміністратор зі ШІ')
+put('#night','9:14 pm · Closed','21:14 · Зачинено')
+put('#replay','Replay','Ще раз')
+put('#skip','Skip to the end','Одразу до кінця')
+put('h2','What you get','Що ви отримаєте')
+put('footer p','Want to see it with your own services and prices? Reply to me in the chat and I will set up an example.','Хочете побачити приклад із вашими послугами й цінами? Напишіть мені в чаті, і я підготую його для вас.')
+el('aside').textContent=urgent
+el('#summary').textContent=summary
+for(const [en,uk,value] of [['Name','Ім’я',customer],['Need','Запит',need],['Booked','Запис',time]]){
+ const label=document.createElement('dt'), detail=document.createElement('dd')
+ label.textContent=ua?uk:en
+ detail.textContent=value
+ el('dl').append(label,detail)
+}
+const chat=el('#chat'),skip=el('#skip'),replay=el('#replay')
+chat.setAttribute('aria-label',ua?'Розмова':'Conversation')
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+let timer
+function play(done){
+ clearTimeout(timer)
+ chat.replaceChildren()
+ el('#owner').hidden=el('footer').hidden=!done
+ el('aside').hidden=!done||!urgent
+ if(done && document.activeElement===skip)replay.focus()
+ skip.hidden=done
+ chat.style.maxHeight=done?'none':''
+ function show(i){
+  const bubble=document.createElement('p')
+  chat.append(bubble)
+  bubble.textContent=messages[i]
+  if(done)return
+  chat.scrollTop=chat.scrollHeight
+  const delay=1800+messages[i].length*35
+  timer=setTimeout(()=>{
+   if(i===messages.length-1)return play(true)
+   const dots=document.createElement('p')
+   dots.className='typing'
+   dots.setAttribute('aria-hidden','true')
+   dots.textContent='•••'
+   chat.append(dots)
+   chat.scrollTop=chat.scrollHeight
+   timer=setTimeout(()=>{dots.remove();show(i+1)},850)
+  },delay)
+ }
+ if(done)messages.forEach((_,i)=>show(i))
+ else show(0)
+}
+replay.onclick=()=>{play(reduced.matches);window.scrollTo(0,0)}
+skip.onclick=()=>play(true)
+play(reduced.matches)
+</script>
+</html>
